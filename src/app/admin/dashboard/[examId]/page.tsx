@@ -129,7 +129,7 @@ export default async function ExamDetailPage({
               </div>
             )}
           </div>
-          <QRSection examUrl={examUrl} />
+          <QRSection url={examUrl} description="掃描後可直接進入測驗頁面" />
         </div>
 
         {/* 成員狀態 & 批改 */}

@@ -12,7 +12,8 @@
   "include": [
     "../src/lib/password.ts",
     "../src/lib/accounts.ts",
-    "../src/lib/session-token.ts"
+    "../src/lib/session-token.ts",
+    "../src/lib/survey.ts"
   ],
   "exclude": ["../node_modules"]
 }

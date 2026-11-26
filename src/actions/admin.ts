@@ -44,6 +44,7 @@ export async function createExamAction(
 ) {
   const session = await getManagementSession()
   if (!session) return { error: '未授權' }
+  if (authMode === 'ANONYMOUS') return { error: '測驗不支援匿名登入' }
   if (authMode !== 'GOOGLE' && members.length === 0) return { error: '請至少輸入一位成員' }
   if (bankId) {
     const bank = await prisma.questionBank.findFirst({

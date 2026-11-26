@@ -3,8 +3,10 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { deleteBankAction, updateBankAction } from '@/actions/admin'
+import { deleteSurveyBankAction } from '@/actions/survey'
 import CreateBankModal from './CreateBankModal'
 import ManageQuestionsModal from './ManageQuestionsModal'
+import SurveyBuilder, { type SurveyBankData } from './SurveyBuilder'
 
 export interface QuestionData {
   id: string
@@ -30,6 +32,7 @@ export interface BankData {
 
 interface Props {
   banks: BankData[]
+  surveyBanks: SurveyBankData[]
   currentOwnerKey: string
 }
 
@@ -226,13 +229,19 @@ function BankCard({
 
 // ── Panel ─────────────────────────────────────────────────────────────────────
 
-export default function BankManagerPanel({ banks: initial, currentOwnerKey }: Props) {
+export default function BankManagerPanel({ banks: initial, surveyBanks, currentOwnerKey }: Props) {
   const router = useRouter()
   const [banks, setBanks] = useState<BankData[]>(initial)
   const [createOpen, setCreateOpen] = useState(false)
   const [settingsBank, setSettingsBank] = useState<BankData | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<BankData | null>(null)
   const [managingBank, setManagingBank] = useState<BankData | null>(null)
+  const [creatingSurvey, setCreatingSurvey] = useState(false)
+  const [managingSurvey, setManagingSurvey] = useState<SurveyBankData | null>(null)
+  const [deletingSurvey, setDeletingSurvey] = useState<SurveyBankData | null>(null)
+  const [surveyPassword, setSurveyPassword] = useState('')
+  const [surveyDeleteError, setSurveyDeleteError] = useState('')
+  const [surveyDeleting, setSurveyDeleting] = useState(false)
 
   useEffect(() => {
     setBanks(initial)
@@ -270,10 +279,16 @@ export default function BankManagerPanel({ banks: initial, currentOwnerKey }: Pr
 
   return (
     <div className="space-y-4">
+      <div className="flex gap-2">
       <button type="button" onClick={() => setCreateOpen(true)}
-        className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2.5 rounded-xl transition">
+        className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2.5 rounded-xl transition">
         ＋ 建立新題庫
       </button>
+      <button type="button" onClick={() => setCreatingSurvey(true)}
+        className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2.5 rounded-xl transition">
+        ＋ 建立新問卷庫
+      </button>
+      </div>
 
       {banks.length === 0 ? (
         <p className="text-sm text-gray-400 text-center py-8">尚未建立任何題庫</p>
@@ -308,6 +323,53 @@ export default function BankManagerPanel({ banks: initial, currentOwnerKey }: Pr
           )}
         </>
       )}
+
+      <div className="border-t pt-4">
+        <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-2">問卷</p>
+        {surveyBanks.length === 0 ? <p className="text-sm text-gray-400 text-center py-4">尚無問卷庫</p> :
+          <div className="space-y-2">{surveyBanks.map((bank) => {
+            const isOwn = bank.ownerKey === currentOwnerKey
+            const questionCount = bank.sections.reduce((sum, section) => sum + section.questions.length, 0)
+            return <div key={bank.id} className="border rounded-xl p-3 bg-gray-50 hover:bg-gray-100 transition">
+              <button type="button" onClick={() => setManagingSurvey(bank)} className="w-full text-left">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="font-medium text-sm text-gray-800 truncate">{bank.name}{!isOwn && <span className="text-xs text-gray-400 ml-2">由 {bank.adminUsername} 提供</span>}</span>
+                  <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full shrink-0">{bank.isShared ? '🌐 共用中' : '🔒 未共用'}</span>
+                </div>
+              </button>
+              <div className="flex items-center justify-between gap-2">
+                <button type="button" onClick={() => setManagingSurvey(bank)} className="text-xs text-gray-500">問卷 {questionCount} 題</button>
+                {isOwn && <button type="button" onClick={() => { setDeletingSurvey(bank); setSurveyPassword(''); setSurveyDeleteError('') }} className="text-xs text-red-500 hover:underline">刪除</button>}
+              </div>
+            </div>
+          })}</div>}
+      </div>
+
+      {(creatingSurvey || managingSurvey) && <SurveyBuilder
+        bank={managingSurvey ?? undefined}
+        readOnly={!!managingSurvey && managingSurvey.ownerKey !== currentOwnerKey}
+        onClose={() => { setCreatingSurvey(false); setManagingSurvey(null) }}
+        onDone={() => { setCreatingSurvey(false); setManagingSurvey(null); router.refresh() }}
+      />}
+      {deletingSurvey && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+        <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm mx-4 p-6 space-y-4">
+          <h2 className="font-semibold">確認刪除問卷庫</h2>
+          <p className="text-sm text-gray-600">刪除「{deletingSurvey.name}」不會影響已建立的問卷測驗。請輸入登入密碼確認。</p>
+          <input type="password" value={surveyPassword} onChange={(event) => setSurveyPassword(event.target.value)} aria-label="登入密碼" className="w-full border rounded-lg px-3 py-2" />
+          {surveyDeleteError && <p role="alert" className="text-sm text-red-500">{surveyDeleteError}</p>}
+          <div className="flex justify-between">
+            <button type="button" onClick={() => setDeletingSurvey(null)}>取消</button>
+            <button type="button" disabled={!surveyPassword || surveyDeleting} className="bg-red-600 text-white px-4 py-2 rounded-lg disabled:opacity-50" onClick={async () => {
+              setSurveyDeleting(true)
+              try {
+                const result = await deleteSurveyBankAction(deletingSurvey.id, surveyPassword)
+                if (result.error) setSurveyDeleteError(result.error)
+                else { setDeletingSurvey(null); router.refresh() }
+              } finally { setSurveyDeleting(false) }
+            }}>{surveyDeleting ? '刪除中…' : '確認刪除'}</button>
+          </div>
+        </div>
+      </div>}
 
       {createOpen && (
         <CreateBankModal onDone={handleCreateDone} onClose={() => setCreateOpen(false)} />

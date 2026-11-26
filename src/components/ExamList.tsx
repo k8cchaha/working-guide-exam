@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { ExamStatus } from '@prisma/client'
 import { deleteExamAction } from '@/actions/admin'
 import { formatTaipeiDateTime } from '@/lib/datetime'
+import DeleteConfirmationModal from './DeleteConfirmationModal'
 
 export interface ExamData {
   id: string
@@ -14,64 +15,6 @@ export interface ExamData {
   status: ExamStatus
   createdAt: Date
   _count: { members: number; submissions: number }
-}
-
-function DeleteExamModal({
-  exam,
-  onConfirm,
-  onClose,
-}: {
-  exam: ExamData
-  onConfirm: (examId: string, password: string) => Promise<string | null>
-  onClose: () => void
-}) {
-  const [password, setPassword] = useState('')
-  const [deleting, setDeleting] = useState(false)
-  const [error, setError] = useState('')
-
-  async function handleDelete() {
-    if (!password) { setError('請輸入密碼'); return }
-    setDeleting(true)
-    setError('')
-    const err = await onConfirm(exam.id, password)
-    if (err) { setError(err); setDeleting(false) }
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm mx-4">
-        <div className="flex items-center justify-between px-6 pt-5 pb-3 border-b">
-          <h2 className="text-lg font-semibold text-gray-800">確認刪除測驗</h2>
-          <button type="button" onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 text-2xl leading-none px-1">×</button>
-        </div>
-
-        <div className="px-6 py-5 space-y-4">
-          <p className="text-sm text-gray-600">
-            即將刪除此測驗（合格 {exam.passingScore} 分）
-            及其所有 <span className="font-semibold">{exam._count.members}</span> 位成員與作答記錄，此操作無法復原。
-          </p>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">請輸入你的登入密碼確認</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleDelete()}
-              placeholder="登入密碼" autoFocus
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-red-400 transition" />
-          </div>
-          {error && <p className="text-red-500 text-sm">{error}</p>}
-        </div>
-
-        <div className="flex items-center justify-between px-6 py-4 border-t">
-          <button type="button" onClick={onClose}
-            className="text-sm text-gray-500 hover:text-gray-700">取消</button>
-          <button type="button" onClick={handleDelete} disabled={deleting || !password}
-            className="bg-red-600 hover:bg-red-700 text-white font-semibold px-6 py-2 rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed">
-            {deleting ? '刪除中…' : '確認刪除'}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
 }
 
 export default function ExamList({ exams: initial }: { exams: ExamData[] }) {
@@ -136,11 +79,14 @@ export default function ExamList({ exams: initial }: { exams: ExamData[] }) {
       ))}
 
       {deleteTarget && (
-        <DeleteExamModal
-          exam={deleteTarget}
-          onConfirm={handleDeleteConfirm}
+        <DeleteConfirmationModal
+          title="確認刪除測驗"
+          onConfirm={(password) => handleDeleteConfirm(deleteTarget.id, password)}
           onClose={() => setDeleteTarget(null)}
-        />
+        >
+          即將刪除此測驗（合格 {deleteTarget.passingScore} 分）
+          及其所有 <span className="font-semibold">{deleteTarget._count.members}</span> 位成員與作答記錄，此操作無法復原。
+        </DeleteConfirmationModal>
       )}
     </div>
   )

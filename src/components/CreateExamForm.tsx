@@ -3,8 +3,9 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { createExamAction, saveListAction, deleteSavedListAction } from '@/actions/admin'
+import { createSurveyAction } from '@/actions/survey'
 
-type AuthMode = 'NAME_ONLY' | 'NAME_PASSWORD' | 'GOOGLE' | 'SAVED_LIST'
+type AuthMode = 'NAME_ONLY' | 'NAME_PASSWORD' | 'GOOGLE' | 'SAVED_LIST' | 'ANONYMOUS'
 interface MemberRow { name: string; password: string }
 export interface SavedListData {
   id: string
@@ -19,6 +20,7 @@ export interface BankSummary {
   adminUsername: string
   totalScore: number
   hasBonus: boolean
+  kind: 'question' | 'survey'
 }
 
 interface Props { savedLists: SavedListData[]; banks: BankSummary[] }
@@ -42,16 +44,19 @@ export default function CreateExamForm({ savedLists: initialLists, banks }: Prop
   const [selectedListId, setSelectedListId] = useState('')
   const [deletingId, setDeletingId] = useState('')
 
-  // Bank selection: null = not chosen yet, other = bank id
+  // Bank selection includes the kind because IDs belong to separate tables.
   const [selectedBankId, setSelectedBankId] = useState<string | null>(null)
   const [questionOrder, setQuestionOrder] = useState<'sequential' | 'random'>('sequential')
 
-  const selectedBank = banks.find((b) => b.id === selectedBankId) ?? null
+  const selectedBank = banks.find((b) => `${b.kind}:${b.id}` === selectedBankId) ?? null
 
   function handleBankChange(id: string) {
     setSelectedBankId(id)
-    const bank = banks.find((b) => b.id === id)
-    if (bank) setPassingScore(Math.floor(bank.totalScore * 0.7))
+    const bank = banks.find((b) => `${b.kind}:${b.id}` === id)
+    if (bank) {
+      setPassingScore(bank.kind === 'survey' ? null : Math.floor(bank.totalScore * 0.7))
+      if (bank.kind === 'question' && mode === 'ANONYMOUS') setMode('NAME_ONLY')
+    }
   }
 
   // Save-to-list state
@@ -90,13 +95,20 @@ export default function CreateExamForm({ savedLists: initialLists, banks }: Prop
   function handleCreate() {
     if (mode === 'SAVED_LIST') return
     if (selectedBankId === null) { setError('請選擇題庫'); return }
-    if (passingScore === null) { setError('請輸入合格分數'); return }
-    const members = mode === 'GOOGLE' ? [] : parsedMembers()
-    if (mode !== 'GOOGLE' && members.length === 0) { setError('請至少輸入一位成員'); return }
+    if (!selectedBank) { setError('找不到題庫'); return }
+    if (selectedBank.kind === 'question' && passingScore === null) { setError('請輸入合格分數'); return }
+    const members = mode === 'GOOGLE' || mode === 'ANONYMOUS' ? [] : parsedMembers()
+    if (mode !== 'GOOGLE' && mode !== 'ANONYMOUS' && members.length === 0) { setError('請至少輸入一位成員'); return }
     setError('')
     startTransition(async () => {
-      const result = await createExamAction(passingScore!, mode, members, selectedBankId!, questionOrder)
-      if (result?.error) setError(result.error)
+      if (selectedBank.kind === 'survey') {
+        const result = await createSurveyAction({ bankId: selectedBank.id, authMode: mode, members })
+        if (result.error) setError(result.error)
+        else if (result.id) router.push(`/admin/dashboard/surveys/${result.id}`)
+      } else if (passingScore !== null) {
+        const result = await createExamAction(passingScore, mode, members, selectedBank.id, questionOrder)
+        if (result?.error) setError(result.error)
+      }
     })
   }
 
@@ -169,11 +181,13 @@ export default function CreateExamForm({ savedLists: initialLists, banks }: Prop
               }`}
             >
               <option value="" disabled>── 請選擇題庫 ──</option>
-              {banks.map((bank) => (
-                <option key={bank.id} value={bank.id}>
+              {(['question', 'survey'] as const).map((kind) => <optgroup key={kind} label={kind === 'question' ? '題庫' : '問卷庫'}>
+              {banks.filter((bank) => bank.kind === kind).map((bank) => (
+                <option key={bank.id} value={`${bank.kind}:${bank.id}`}>
                   {bank.name}（{bank.questionCount} 題）
                 </option>
               ))}
+              </optgroup>)}
             </select>
             {selectedBankId === null && (
               <p className="text-xs text-amber-600 mt-1">請選擇題庫後才能建立測驗</p>
@@ -193,8 +207,9 @@ export default function CreateExamForm({ savedLists: initialLists, banks }: Prop
             <button
               key={value}
               type="button"
+              disabled={selectedBank?.kind === 'survey'}
               onClick={() => setQuestionOrder(value)}
-              className={`flex-1 py-2 rounded-lg text-sm font-medium border transition ${
+              className={`flex-1 py-2 rounded-lg text-sm font-medium border transition disabled:opacity-40 disabled:cursor-not-allowed ${
                 questionOrder === value
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'bg-white text-gray-600 border-gray-300 hover:border-indigo-400'
@@ -213,11 +228,11 @@ export default function CreateExamForm({ savedLists: initialLists, banks }: Prop
           type="number"
           value={passingScore ?? ''}
           min={0}
-          disabled={selectedBankId === null}
+          disabled={selectedBankId === null || selectedBank?.kind === 'survey'}
           onChange={(e) => setPassingScore(e.target.value === '' ? null : Number(e.target.value))}
           className="w-28 border border-gray-300 rounded-lg px-3 py-2 hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-400 transition disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed"
         />
-        {selectedBank && (
+        {selectedBank && selectedBank.kind === 'question' && (
           <span className="text-xs text-gray-400">
             （滿分 {selectedBank.totalScore} 分{selectedBank.hasBonus ? '，加分題可超過' : ''}）
           </span>
@@ -236,6 +251,7 @@ export default function CreateExamForm({ savedLists: initialLists, banks }: Prop
           <option value="NAME_PASSWORD">名稱清單 + 密碼</option>
           <option value="GOOGLE">Google 帳號（開放登入）</option>
           <option value="SAVED_LIST">使用常用清單</option>
+          {selectedBank?.kind === 'survey' && <option value="ANONYMOUS">匿名</option>}
         </select>
       </div>
 
@@ -323,6 +339,7 @@ export default function CreateExamForm({ savedLists: initialLists, banks }: Prop
           </div>
         </div>
       )}
+      {mode === 'ANONYMOUS' && <p className="text-sm text-gray-500">匿名填答不記錄身分，無法限制重複提交。</p>}
 
       {/* ── SAVED_LIST ─────────────────────────────────────────────────────── */}
       {mode === 'SAVED_LIST' && (
@@ -415,7 +432,7 @@ export default function CreateExamForm({ savedLists: initialLists, banks }: Prop
 
       {/* ── 建立測驗按鈕 ──────────────────────────────────────────────────── */}
       {error && <p className="text-red-500 text-sm">{error}</p>}
-      {(canEdit || mode === 'GOOGLE') && (
+      {(canEdit || mode === 'GOOGLE' || mode === 'ANONYMOUS') && (
         <button
           type="button"
           onClick={handleCreate}

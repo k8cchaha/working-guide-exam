@@ -109,6 +109,56 @@ model Question {
   bank        QuestionBank @relation(fields: [bankId], references: [id], onDelete: Cascade)
 }
 
+model SurveyBank {
+  id            String   @id @default(cuid())
+  adminUsername String
+  ownerKey      String
+  name          String
+  description   String   @default("")
+  isShared      Boolean  @default(false)
+  sections      Json
+  createdAt     DateTime @default(now())
+
+  @@unique([ownerKey, name])
+}
+
+model Survey {
+  id          String           @id @default(cuid())
+  ownerKey    String
+  title       String
+  description String          @default("")
+  authMode    String
+  sections    Json
+  isOpen      Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  members     SurveyMember[]
+  responses   SurveyResponse[]
+
+  @@index([ownerKey])
+}
+
+model SurveyMember {
+  id           String  @id @default(cuid())
+  surveyId     String
+  name         String
+  passwordHash String?
+  survey       Survey  @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+
+  @@unique([surveyId, name])
+}
+
+model SurveyResponse {
+  id            String   @id @default(cuid())
+  surveyId      String
+  respondentKey String?
+  respondent    String?
+  answers       Json
+  submittedAt   DateTime @default(now())
+  survey        Survey   @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+
+  @@unique([surveyId, respondentKey])
+}
+
 enum ExamStatus {
   ACTIVE
   PUBLISHED

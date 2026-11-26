@@ -7,13 +7,16 @@ import { SavedList, SavedListMember } from '@prisma/client'
 import CreateExamForm from '@/components/CreateExamForm'
 import BankManagerPanel from '@/components/BankManagerPanel'
 import ExamList from '@/components/ExamList'
+import SurveyList from '@/components/SurveyList'
 import type { SavedListData, BankSummary } from '@/components/CreateExamForm'
+import type { SurveyBankData } from '@/components/SurveyBuilder'
+import { validateSurveySections } from '@/lib/survey'
 
 export default async function DashboardPage() {
   const session = await getManagementSession()
   if (!session) redirect('/admin')
 
-  const [exams, savedLists, banks] = await Promise.all([
+  const [exams, savedLists, banks, surveys, surveyBanks] = await Promise.all([
     prisma.exam.findMany({
       where: { ownerKey: session.ownerKey },
       orderBy: { createdAt: 'desc' },
@@ -28,6 +31,15 @@ export default async function DashboardPage() {
       where: readableBankWhere(session.ownerKey, session.role),
       orderBy: { createdAt: 'desc' },
       include: { questions: { orderBy: { sortOrder: 'asc' } } },
+    }),
+    prisma.survey.findMany({
+      where: { ownerKey: session.ownerKey },
+      orderBy: { createdAt: 'desc' },
+      include: { _count: { select: { responses: true } } },
+    }),
+    prisma.surveyBank.findMany({
+      where: readableBankWhere(session.ownerKey, session.role),
+      orderBy: { createdAt: 'desc' },
     }),
   ])
 
@@ -46,8 +58,22 @@ export default async function DashboardPage() {
     adminUsername: b.adminUsername,
     totalScore: b.questions.filter((q) => !q.isBonus).reduce((sum, q) => sum + q.points, 0),
     hasBonus: b.questions.some((q) => q.isBonus),
+    kind: 'question',
   }))
 
+  const surveyBankData: SurveyBankData[] = surveyBanks.map((bank) => {
+    if (!validateSurveySections(bank.sections)) throw new Error('Invalid survey bank sections')
+    return { ...bank, sections: bank.sections }
+  })
+  banksData.push(...surveyBankData.map((bank) => ({
+    id: bank.id,
+    name: bank.name,
+    questionCount: bank.sections.reduce((sum, section) => sum + section.questions.length, 0),
+    adminUsername: bank.adminUsername,
+    totalScore: 0,
+    hasBonus: false,
+    kind: 'survey' as const,
+  })))
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -72,17 +98,26 @@ export default async function DashboardPage() {
 
           <section className="bg-white rounded-2xl shadow-sm p-6">
             <h2 className="text-xl font-semibold mb-4">題庫管理</h2>
-            <BankManagerPanel banks={banks} currentOwnerKey={session.ownerKey} />
+            <BankManagerPanel banks={banks} surveyBanks={surveyBankData} currentOwnerKey={session.ownerKey} />
           </section>
         </div>
 
-        {/* 我的測驗 */}
-        {exams.length > 0 && (
-          <section className="bg-white rounded-2xl shadow-sm p-6">
+        <section className="bg-white rounded-2xl shadow-sm p-6 space-y-6">
+          <div>
             <h2 className="text-xl font-semibold mb-4">我的測驗</h2>
-            <ExamList exams={exams} />
-          </section>
-        )}
+            {exams.length > 0 ? <ExamList exams={exams} /> : <p className="text-sm text-gray-500">尚無測驗</p>}
+          </div>
+          <div className="border-t pt-6">
+            <h2 className="text-xl font-semibold mb-4">我的問卷</h2>
+            <SurveyList surveys={surveys.map((survey) => ({
+              id: survey.id,
+              title: survey.title,
+              isOpen: survey.isOpen,
+              createdAt: survey.createdAt,
+              responseCount: survey._count.responses,
+            }))} />
+          </div>
+        </section>
       </div>
     </div>
   )
